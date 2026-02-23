@@ -1,25 +1,36 @@
 import wbgapi as wb
+import wbgapi as wb
 import pandas as pd
 from sqlalchemy import create_engine
 import os
 
-# Fetch data
-df = wb.data.DataFrame('NY.GDP.PCAP.CD', ['ALB', 'GRC', 'ITA', 'DNK'], mrv=12)
-df = df.reset_index()
-df.columns = ['country'] + [str(c) for c in df.columns[1:]]
-print("Data fetched successfully")
-print(df)
+COUNTRIES = ['ALB', 'GRC', 'ITA', 'DNK']
+MRV = 12
 
-# Connect to PostgreSQL and load
 db_url = os.environ.get('DATABASE_URL')
-print(f"Connecting to: {db_url}")
-
 if not db_url:
     raise ValueError("DATABASE_URL environment variable is not set!")
 
-try:
-    engine = create_engine(db_url)
-    df.to_sql('gdp_per_capita', engine, if_exists='replace', index=False)
-    print("Data loaded into PostgreSQL successfully")
-except Exception as e:
-    print(f"ERROR: {e}")
+# Fetch GDP per capita
+print("Fetching GDP per capita...")
+gdp = wb.data.DataFrame('NY.GDP.PCAP.CD', COUNTRIES, mrv=MRV)
+gdp = gdp.stack().reset_index()
+gdp.columns = ['country', 'year', 'gdp_per_capita']
+
+# Fetch Gini index
+print("Fetching Gini index...")
+gini = wb.data.DataFrame('SI.POV.GINI', COUNTRIES, mrv=MRV)
+gini = gini.stack().reset_index()
+gini.columns = ['country', 'year', 'gini_index']
+
+# Merge into single table
+print("Merging datasets...")
+df = pd.merge(gdp, gini, on=['country', 'year'], how='left')
+df['year'] = df['year'].str.replace('YR', '').astype(int)
+print(df)
+
+# Load into PostgreSQL
+print("Loading into PostgreSQL...")
+engine = create_engine(db_url)
+df.to_sql('economic_indicators', engine, if_exists='replace', index=False)
+print(f"Done! {len(df)} rows loaded into economic_indicators table.")
